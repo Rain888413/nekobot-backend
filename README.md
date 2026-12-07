@@ -38,3 +38,4 @@ Deploy this as a Netlify project containing the `netlify/functions` folder and
 deploying serverless functions. A Git-connected deploy or Netlify CLI deploy
 is required.
 NekoBot backend setup in progress🌸
+NekoBot deployment refresh🐾
