@@ -37,3 +37,4 @@ Deploy this as a Netlify project containing the `netlify/functions` folder and
 `netlify.toml`; a static-only drag-and-drop upload is not sufficient for
 deploying serverless functions. A Git-connected deploy or Netlify CLI deploy
 is required.
+NekoBot backend setup in progress🌸
