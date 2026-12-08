@@ -11,8 +11,10 @@ export default async (request: Request) => {
     return response(
       `<!doctype html>
       <html>
-        <head><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>NekoBot Setup</title></head>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>NekoBot Setup</title>
+        </head>
         <body style="font-family:Arial;padding:25px;background:#eaf2ff;color:#263653">
           <h2>🐾 NekoBot Command Setup</h2>
           <p>Enter your private registration key to register the commands.</p>
@@ -33,11 +35,13 @@ export default async (request: Request) => {
   }
 
   const registrationSecret = Netlify.env.get("REGISTER_SECRET");
+
   if (!registrationSecret) {
     return response("Registration key is not configured in Netlify.", 500);
   }
 
   const form = new URLSearchParams(await request.text());
+
   if (form.get("secret") !== registrationSecret) {
     return response("Incorrect registration key.", 401);
   }
@@ -60,6 +64,38 @@ export default async (request: Request) => {
       name: "quest",
       description: "View the available Neko quests",
       type: 1
+    },
+    {
+      name: "submit",
+      description: "Submit a completed quest for review",
+      type: 1,
+      options: [
+        {
+          name: "quest",
+          description: "Which quest did you complete?",
+          type: 3,
+          required: true,
+          choices: [
+            { name: "First Steps", value: "First Steps" },
+            { name: "Café Explorer", value: "Café Explorer" },
+            { name: "Study Sprout", value: "Study Sprout" },
+            { name: "Little Artist", value: "Little Artist" },
+            { name: "Helpful Paws", value: "Helpful Paws" }
+          ]
+        },
+        {
+          name: "description",
+          description: "Tell us how you completed the quest",
+          type: 3,
+          required: true
+        },
+        {
+          name: "evidence",
+          description: "Attach evidence (optional)",
+          type: 11,
+          required: false
+        }
+      ]
     }
   ];
 
@@ -86,7 +122,7 @@ export default async (request: Request) => {
     }
 
     return response(
-      "🌸 Success! NekoBot's /ping and /quest commands have been registered. You can close this page now."
+      "🌸 Success! NekoBot's /ping, /quest and /submit commands have been registered. You can close this page now."
     );
   } catch {
     return response("Could not contact Discord. Please try again.", 502);
