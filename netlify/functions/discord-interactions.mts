@@ -1,4 +1,5 @@
 
+import { getDatabase } from "@netlify/database";
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -14,6 +15,74 @@ function ephemeral(content: string) {
       flags: 64,
     },
   });
+}
+
+// BLOSSOM REWARD SYSTEM
+async function awardBlossoms(
+  submissionId: string,
+  userId: string,
+  quest: string,
+  moderatorId: string
+) {
+  const rewards: Record<string, number> = {
+    "First Steps": 10,
+    "Café Explorer": 15,
+    "Study Sprout": 15,
+    "Little Artist": 20,
+    "Helpful Paws": 20,
+  };
+
+  const amount = rewards[quest];
+
+  if (!amount) {
+    throw new Error("Unknown quest reward.");
+  }
+
+  const db = getDatabase();
+  const client = await db.pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    await client.query(
+      `INSERT INTO blossom_accounts (discord_user_id)
+       VALUES ($1)
+       ON CONFLICT (discord_user_id) DO NOTHING`,
+      [userId]
+    );
+
+    const reward = await client.query(
+      `INSERT INTO blossom_rewards
+       (submission_id, discord_user_id, quest_name,
+        blossoms_awarded, approved_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (submission_id) DO NOTHING
+       RETURNING submission_id`,
+      [submissionId, userId, quest, amount, moderatorId]
+    );
+
+    // This submission has already received its reward.
+    if (!reward.rowCount) {
+      await client.query("COMMIT");
+      return { awarded: false, amount: 0 };
+    }
+
+    await client.query(
+      `UPDATE blossom_accounts
+       SET balance = balance + $1
+       WHERE discord_user_id = $2`,
+      [amount, userId]
+    );
+
+    await client.query("COMMIT");
+
+    return { awarded: true, amount };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export default async (request: Request) => {
@@ -118,20 +187,70 @@ export default async (request: Request) => {
       );
     }
 
+    const moderator =
+      interaction.member?.user ?? interaction.user;
+
+    let rewardAmount = 0;
+
+    // AWARD BLOSSOMS ONLY WHEN APPROVED
+    if (customId === "quest_approve") {
+      const submissionId = interaction.message?.id;
+
+      const questMatch = originalContent.match(
+        /\*\*Quest:\*\*\s*([^\n]+)/
+      );
+
+      const userMatch = originalContent.match(
+        /\*\*Submitted by:\*\*\s*<@!?(\d+)>/
+      );
+
+      if (!submissionId || !questMatch || !userMatch) {
+        return ephemeral(
+          "⚠️ I couldn't identify the quest submission. No Blossoms were awarded."
+        );
+      }
+
+      const quest = questMatch[1].trim();
+      const userId = userMatch[1];
+
+      try {
+        const result = await awardBlossoms(
+          submissionId,
+          userId,
+          quest,
+          moderator.id
+        );
+
+        if (!result.awarded) {
+          return ephemeral(
+            "🌸 This submission has already received its Blossom reward!"
+          );
+        }
+
+        rewardAmount = result.amount;
+      } catch {
+        return ephemeral(
+          "⚠️ I couldn't save the Blossom reward. The submission has not been approved. Please try again later."
+        );
+      }
+    }
+
     const decision =
       customId === "quest_approve" ? "Approved" : "Rejected";
 
     const emoji =
       customId === "quest_approve" ? "✅" : "❌";
 
-    const moderator =
-      interaction.member?.user ?? interaction.user;
-
-    const updatedContent = originalContent.replace(
+    let updatedContent = originalContent.replace(
       "**Status:** Awaiting moderator review",
       `**Status:** ${emoji} ${decision}`
-    ) +
-      `\n**Reviewed by:** <@${moderator.id}>`;
+    );
+
+    updatedContent += `\n**Reviewed by:** <@${moderator.id}>`;
+
+    if (customId === "quest_approve") {
+      updatedContent += `\n🌸 **Reward:** +${rewardAmount} Blossoms`;
+    }
 
     return jsonResponse({
       type: 7,
@@ -168,6 +287,35 @@ export default async (request: Request) => {
     );
   }
 
+  // BLOSSOM BALANCE COMMAND
+  if (command === "blossoms") {
+    const user =
+      interaction.member?.user ?? interaction.user;
+
+    try {
+      const db = getDatabase();
+
+      const accounts = await db.sql<{ balance: number }>`
+        SELECT balance
+        FROM blossom_accounts
+        WHERE discord_user_id = ${user.id}
+      `;
+
+      const balance = accounts[0]?.balance ?? 0;
+
+      return ephemeral(
+        `🌸 **Your Blossom Balance**\n\n` +
+        `You currently have **${balance} Blossoms**! 🌷\n\n` +
+        "Keep completing quests to earn more 🐾"
+      );
+    } catch {
+      return ephemeral(
+        "⚠️ I couldn't check your Blossom balance right now. Please try again later."
+      );
+    }
+  }
+
+  // QUEST SUBMISSION COMMAND
   if (command === "submit") {
     const submissionsChannel = Netlify.env.get(
       "DISCORD_SUBMISSIONS_CHANNEL_ID"
