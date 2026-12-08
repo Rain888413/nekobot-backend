@@ -66,6 +66,11 @@ export default async (request: Request) => {
       type: 1
     },
     {
+      name: "blossoms",
+      description: "Check your Blossom balance",
+      type: 1
+    },
+    {
       name: "submit",
       description: "Submit a completed quest for review",
       type: 1,
@@ -122,7 +127,7 @@ export default async (request: Request) => {
     }
 
     return response(
-      "🌸 Success! NekoBot's /ping, /quest and /submit commands have been registered. You can close this page now."
+      "🌸 Success! NekoBot's /ping, /quest, /blossoms and /submit commands have been registered. You can close this page now."
     );
   } catch {
     return response("Could not contact Discord. Please try again.", 502);
