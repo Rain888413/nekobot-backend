@@ -45,8 +45,6 @@ export default async (request: Request) => {
       signature.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
     );
 
-    const encoder = new TextEncoder();
-
     const key = await crypto.subtle.importKey(
       "raw",
       keyBytes,
@@ -59,7 +57,7 @@ export default async (request: Request) => {
       "Ed25519",
       key,
       signatureBytes,
-      encoder.encode(timestamp + body)
+      new TextEncoder().encode(timestamp + body)
     );
 
     if (!valid) {
@@ -71,12 +69,85 @@ export default async (request: Request) => {
 
   const interaction = JSON.parse(body);
 
+  // DISCORD CONNECTION CHECK
   if (interaction.type === 1) {
     return jsonResponse({ type: 1 });
   }
 
+  // MODERATOR BUTTON HANDLING
+  if (interaction.type === 3) {
+    const moderatorChannel = Netlify.env.get("DISCORD_MOD_CHANNEL_ID");
+    const customId = interaction.data?.custom_id;
+
+    const permissions = BigInt(
+      interaction.member?.permissions ?? "0"
+    );
+
+    const isModerator =
+      (permissions & 8n) === 8n ||
+      (permissions & 8192n) === 8192n;
+
+    if (!isModerator) {
+      return ephemeral(
+        "🔒 Only moderators can review quest submissions."
+      );
+    }
+
+    if (interaction.channel_id !== moderatorChannel) {
+      return ephemeral(
+        "This button can only be used in the moderator channel."
+      );
+    }
+
+    if (
+      customId !== "quest_approve" &&
+      customId !== "quest_reject"
+    ) {
+      return ephemeral("Unknown moderator action.");
+    }
+
+    const originalContent = interaction.message?.content ?? "";
+
+    if (
+      !originalContent.includes(
+        "**Status:** Awaiting moderator review"
+      )
+    ) {
+      return ephemeral(
+        "This submission has already been reviewed."
+      );
+    }
+
+    const decision =
+      customId === "quest_approve" ? "Approved" : "Rejected";
+
+    const emoji =
+      customId === "quest_approve" ? "✅" : "❌";
+
+    const moderator =
+      interaction.member?.user ?? interaction.user;
+
+    const updatedContent = originalContent.replace(
+      "**Status:** Awaiting moderator review",
+      `**Status:** ${emoji} ${decision}`
+    ) +
+      `\n**Reviewed by:** <@${moderator.id}>`;
+
+    return jsonResponse({
+      type: 7,
+      data: {
+        content: updatedContent,
+        components: [],
+        allowed_mentions: { parse: [] },
+      },
+    });
+  }
+
+  // SLASH COMMAND HANDLING
   if (interaction.type !== 2) {
-    return ephemeral("🐾 NekoBot couldn't understand that interaction.");
+    return ephemeral(
+      "🐾 NekoBot couldn't understand that interaction."
+    );
   }
 
   const command = interaction.data?.name;
@@ -109,7 +180,9 @@ export default async (request: Request) => {
     const botToken = Netlify.env.get("DISCORD_TOKEN");
 
     if (!submissionsChannel || !moderatorChannel || !botToken) {
-      return ephemeral("⚠️ NekoBot's submission settings aren't complete yet.");
+      return ephemeral(
+        "⚠️ NekoBot's submission settings aren't complete yet."
+      );
     }
 
     if (interaction.channel_id !== submissionsChannel) {
@@ -120,20 +193,32 @@ export default async (request: Request) => {
 
     const options = interaction.data.options ?? [];
 
-    const quest = options.find((item: any) => item.name === "quest")?.value;
+    const quest = options.find(
+      (item: any) => item.name === "quest"
+    )?.value;
+
     const description = options.find(
       (item: any) => item.name === "description"
     )?.value;
-    const evidence = options.find(
+
+    const evidenceId = options.find(
       (item: any) => item.name === "evidence"
     )?.value;
 
+    const evidence = evidenceId
+      ? interaction.data.resolved?.attachments?.[evidenceId]
+      : null;
+
     if (!quest || !description) {
-      return ephemeral("Please provide both a quest and a description.");
+      return ephemeral(
+        "Please provide both a quest and a description."
+      );
     }
 
-    const user = interaction.member?.user ?? interaction.user;
-    const evidenceText = evidence
+    const user =
+      interaction.member?.user ?? interaction.user;
+
+    const evidenceText = evidence?.url
       ? `\n**Evidence:** ${evidence.url}`
       : "\n**Evidence:** Not attached";
 
@@ -157,6 +242,25 @@ export default async (request: Request) => {
           body: JSON.stringify({
             content: message,
             allowed_mentions: { parse: [] },
+            components: [
+              {
+                type: 1,
+                components: [
+                  {
+                    type: 2,
+                    style: 3,
+                    label: "Approve",
+                    custom_id: "quest_approve",
+                  },
+                  {
+                    type: 2,
+                    style: 4,
+                    label: "Reject",
+                    custom_id: "quest_reject",
+                  },
+                ],
+              },
+            ],
           }),
         }
       );
@@ -177,5 +281,7 @@ export default async (request: Request) => {
     }
   }
 
-  return ephemeral("🐾 NekoBot is still learning that command!");
+  return ephemeral(
+    "🐾 NekoBot is still learning that command!"
+  );
 };
